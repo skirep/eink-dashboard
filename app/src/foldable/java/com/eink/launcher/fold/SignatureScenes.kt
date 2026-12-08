@@ -52,7 +52,7 @@ internal object PirateBackdrop {
 }
 
 /** Weather-toned desktop ribbons. Animation follows the same focus/battery policy as the weather. */
-internal class DesktopScene(context: Context, private val code: Int, private val night: Boolean, private val motion: Boolean) : FrameLayout(context) {
+internal class DesktopScene(context: Context, private val code: Int, private val night: Boolean, private val motion: Boolean, private val ultra: Boolean = false) : FrameLayout(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private var backgroundGradient: Shader? = null
@@ -65,15 +65,22 @@ internal class DesktopScene(context: Context, private val code: Int, private val
         for (i in colors.indices) ribbons[i] = LinearGradient(0f, h * .2f, w.toFloat(), h.toFloat(), intArrayOf(colors[i], 0x80302367.toInt()), null, Shader.TileMode.CLAMP)
     }
     private var running = false
+    private var pageActive = true
+    private var lastTouch = SystemClock.uptimeMillis()
+    fun setPageActive(active: Boolean) { pageActive = active; sync() }
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        lastTouch = SystemClock.uptimeMillis()
+        return super.dispatchTouchEvent(event)
+    }
     private val frame = object : Runnable {
         override fun run() {
             if (!running) return
             if (!allowed()) { running = false; invalidate(); return }
-            invalidate(); postDelayed(this, 100)
+            invalidate(); postDelayed(this, if (ultra && SystemClock.uptimeMillis() - lastTouch < 1400L) 16L else 200L)
         }
     }
     init { setWillNotDraw(false); setBackgroundColor(0xff172344.toInt()) }
-    private fun allowed() = motion && !(context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode &&
+    private fun allowed() = pageActive && motion && !(context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode &&
         (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     private fun sync() {
         removeCallbacks(frame)
