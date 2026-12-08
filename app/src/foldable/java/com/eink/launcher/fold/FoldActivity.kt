@@ -53,7 +53,7 @@ class FoldActivity : AppCompatActivity() {
     }
     internal fun importWallpaper(uri: Uri) {
         val pending = wallpaperJob
-        val photoTheme = LauncherThemes.id(prefs.getString("theme", LauncherThemes.METRO))
+        val photoTheme = LauncherThemes.id(chosenTheme())
         Toast.makeText(this, "Preparació de la imatge…", Toast.LENGTH_SHORT).show()
         wallpaperJob = lifecycleScope.launch {
             pending?.join()
@@ -221,7 +221,7 @@ class FoldActivity : AppCompatActivity() {
         if (!prefs.getBoolean("foldTransition", true) || !effectsAllowed()) return
         val scene = findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) as? FrameLayout ?: return
         val root = scene.getChildAt(scene.childCount - 1) ?: return
-        foldTransition.start(scene, root, null, renderedWide ?: false)
+        foldTransition.start(scene, root, null, renderedWide ?: false, performanceMode() == "ultra")
         syncPerspective()
     }
     private fun syncPerspective() {
@@ -289,9 +289,12 @@ class FoldActivity : AppCompatActivity() {
     }
     private fun tile(start: Int, end: Int, padding: Int = 16) = MetroTile(this, start, end).apply { motionEnabled = effectsAllowed(); setPadding(dp(padding), dp(padding), dp(padding), dp(padding)) }
     private fun block(parent: LinearLayout, child: View, bottom: Int = 12) { parent.addView(child, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }) }
+    private fun wideNow() = FoldPolicy.expanded(resources.configuration.screenWidthDp, hinge != null)
+    private fun screenKey(key: String) = if (prefs.getBoolean("separateScreens", false)) key + if (wideNow()) "_inner" else "_outer" else key
+    private fun chosenTheme() = if (prefs.getBoolean("amoled", false)) LauncherThemes.METRO else prefs.getString(screenKey("theme"), prefs.getString("theme", LauncherThemes.METRO))
     private fun performanceMode() = prefs.getString("performanceMode", "balanced") ?: "balanced"
     private fun effectsAllowed(): Boolean {
-        if (performanceMode() == "eco") return false
+        if (performanceMode() == "eco" || prefs.getBoolean("amoled", false)) return false
         if (!prefs.getBoolean("effects", true)) return false
         if ((getSystemService(POWER_SERVICE) as PowerManager).isPowerSaveMode) return false
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
@@ -336,23 +339,25 @@ class FoldActivity : AppCompatActivity() {
         handler.removeCallbacks(dataFrame)
         layoutRenderPending = false
         dataRenderPending = false
-        LauncherThemes.select(prefs.getString("theme", LauncherThemes.METRO))
+        MetroStyle.amoled = prefs.getBoolean("amoled", false)
+        LauncherThemes.select(chosenTheme())
         saveScroll(); homeScroll = null; rightScroll = null; drawerScroll = null
         val width = resources.configuration.screenWidthDp
         val wide = FoldPolicy.expanded(width, hinge != null)
         val changingViewport = renderedWide != null && renderedWide != wide
         foldTransition.finish(false)
         val transition = changingViewport && prefs.getBoolean("foldTransition", true) && effectsAllowed()
-        val previous = if (transition) FoldTransition.capture((findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)) else null
+        val previous = if (transition && performanceMode() == "ultra") FoldTransition.capture((findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)) else null
         val animate = !transition && (entrancePending || changingViewport)
         entrancePending = false; renderedWide = wide
         val snapshot = weatherStore.snapshot("cabrils")
         val sky = snapshot.data?.optJSONObject("current")?.takeIf {
             System.currentTimeMillis() - snapshot.updated in 0..2 * 60 * 60000L
         }
-        val theme = LauncherThemes.id(prefs.getString("theme", LauncherThemes.METRO))
+        val theme = LauncherThemes.id(chosenTheme())
         val ownBackdrop = (MetroStyle.windows || MetroStyle.desktop || MetroStyle.pirate || MetroStyle.linux) && !prefs.getBoolean("themePhoto_$theme", false)
-        val surface: FrameLayout = if (MetroStyle.terminal) TerminalScene(this)
+        val surface: FrameLayout = if (MetroStyle.amoled) FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        else if (MetroStyle.terminal) TerminalScene(this)
         else if (MetroStyle.linux && (ownBackdrop || wallpaper == null)) LinuxScene(this)
         else if (MetroStyle.desktop && (ownBackdrop || wallpaper == null)) DesktopScene(this, sky?.optInt("weather_code", -1) ?: -1, sky?.optInt("is_day", 1) == 0, effectsAllowed(), performanceMode() == "ultra")
         else WeatherScene(this, sky?.optInt("weather_code", -1) ?: -1,
@@ -434,6 +439,7 @@ class FoldActivity : AppCompatActivity() {
         renderDrawer(appsPage)
         run {
             val left = column().apply { clipChildren = false }; val right = column().apply { clipChildren = false }
+            if (prefs.getBoolean("contextPanel", true)) addContextPanel(left, wide)
             if (MetroStyle.windows) {
                 block(left, caption("APLICACIONS FIXADES"), 6)
                 addFavorites(left, if (wide) 4 else 3, animate)
@@ -558,11 +564,35 @@ class FoldActivity : AppCompatActivity() {
         LauncherThemes.style(root)
         setContentView(surface)
         applyFullscreen()
-        if (transition) foldTransition.start(surface, root, previous, wide)
+        if (transition) foldTransition.start(surface, root, previous, wide, performanceMode() == "ultra")
         // The pager has no adapter children until its first layout. Bind the
         // already populated home tree instead, so real panels receive sensor updates.
         perspective.bind(homePage)
         syncPerspective()
+    }
+
+    private fun addContextPanel(parent: LinearLayout, wide: Boolean) {
+        val card = tile(0xff183c40.toInt(), 0xff101c27.toInt(), 12)
+        card.tag = "context-panel"
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        card.addView(caption(if (wide) "MAGIC SPACE · INTERIOR" else "MAGIC SPACE · EXTERIOR", MetroStyle.mint))
+        val next = events.firstOrNull()
+        val message = when {
+            power.isPowerSaveMode -> "Estalvi de bateria actiu"
+            calendarGranted() && next != null -> next.time() + " · " + next.title
+            hour in 6..11 -> "Bon dia · prepara la jornada"
+            hour in 12..19 -> "A mà · les teves dreceres"
+            else -> "Bona nit · rellotge i alarmes"
+        }
+        card.addView(text(message, 15f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        val shortcuts = LinearLayout(this)
+        shortcuts.addView(action(if (power.isPowerSaveMode) "Rendiment" else if (next != null && calendarGranted()) "Agenda" else "Rellotge") {
+            if (power.isPowerSaveMode) performanceSettings() else if (next != null && calendarGranted()) openCalendar() else openClock()
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        shortcuts.addView(action("Apps") { showApps(true) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        card.addView(shortcuts)
+        block(parent, card, 8)
     }
 
     private fun addPanels(root: LinearLayout, left: LinearLayout, right: LinearLayout, wide: Boolean) {
@@ -714,11 +744,11 @@ class FoldActivity : AppCompatActivity() {
         lifecycleScope.launch { appCatalog.icon(app)?.let { view.setImageDrawable(it) } }
     }
     private fun pins(): List<String> = runCatching {
-        val list = org.json.JSONArray(prefs.getString("pins", "[]")); (0 until list.length()).map { list.getString(it) }
+        val list = org.json.JSONArray(prefs.getString(screenKey("pins"), prefs.getString("pins", "[]"))); (0 until list.length()).map { list.getString(it) }
     }.getOrDefault(emptyList())
     private fun pin(id: String) {
         val list = pins().toMutableList(); if (!list.remove(id)) list.add(0, id)
-        prefs.edit().putString("pins", org.json.JSONArray(list).toString()).apply()
+        prefs.edit().putString(screenKey("pins"), org.json.JSONArray(list).toString()).apply()
         updateDrawer?.invoke()
         if (appDrawer) dataRenderPending = true else render()
     }
@@ -813,7 +843,7 @@ class FoldActivity : AppCompatActivity() {
 
     private fun settings() {
         val effects = if (prefs.getBoolean("effects", true)) "activats" else "desactivats"
-        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada", "Rendiment: " + when (performanceMode()) { "eco" -> "Eco"; "ultra" -> "Ultra"; else -> "Equilibrat" })) { _, item ->
+        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada", "Rendiment: " + when (performanceMode()) { "eco" -> "Eco"; "ultra" -> "Ultra"; else -> "Equilibrat" }, "AMOLED: " + if (prefs.getBoolean("amoled", false)) "activat" else "desactivat", "Escriptoris independents: " + if (prefs.getBoolean("separateScreens", false)) "activats" else "desactivats", "Panell contextual: " + if (prefs.getBoolean("contextPanel", true)) "activat" else "desactivat")) { _, item ->
             when (item) {
                 0 -> cityDialog(); 1 -> calendarPicker()
                 2 -> { prefs.edit().putBoolean("effects", !prefs.getBoolean("effects", true)).apply(); entrancePending = true; render() }
@@ -826,6 +856,9 @@ class FoldActivity : AppCompatActivity() {
                 11 -> setFullscreen(!prefs.getBoolean("fullscreen", false))
                 12 -> { prefs.edit().putBoolean("foldTransition", !prefs.getBoolean("foldTransition", true)).apply(); foldTransition.finish() }
                 13 -> performanceSettings()
+                14 -> { prefs.edit().putBoolean("amoled", !prefs.getBoolean("amoled", false)).apply(); render() }
+                15 -> { prefs.edit().putBoolean("separateScreens", !prefs.getBoolean("separateScreens", false)).apply(); render() }
+                16 -> { prefs.edit().putBoolean("contextPanel", !prefs.getBoolean("contextPanel", true)).apply(); render() }
             }
         }.show()
     }
@@ -839,10 +872,10 @@ class FoldActivity : AppCompatActivity() {
             }.setNegativeButton("Tanca", null).show()
     }
     internal fun themeSettings() {
-        val current = LauncherThemes.id(prefs.getString("theme", LauncherThemes.METRO))
+        val current = LauncherThemes.id(chosenTheme())
         AlertDialog.Builder(this).setTitle("Temes de MagicFold")
             .setSingleChoiceItems(LauncherThemes.labels, LauncherThemes.ids.indexOf(current)) { dialog, index ->
-                prefs.edit().putString("theme", LauncherThemes.ids[index]).apply()
+                prefs.edit().putString(screenKey("theme"), LauncherThemes.ids[index]).apply()
                 dialog.dismiss(); entrancePending = true; render()
             }
             .setPositiveButton("Perspectiva 3D") { _, _ -> perspectiveSettings() }
@@ -888,7 +921,7 @@ class FoldActivity : AppCompatActivity() {
             Toast.makeText(this, "S’està preparant la imatge…", Toast.LENGTH_SHORT).show(); return
         }
         val overlay = prefs.getBoolean("photoWeather", true)
-        val theme = LauncherThemes.id(prefs.getString("theme", LauncherThemes.METRO))
+        val theme = LauncherThemes.id(chosenTheme())
         val choices = mutableListOf("Tria una imatge del mòbil", "Efectes del temps sobre la imatge: " + (if (overlay) "activats" else "desactivats"), "Torna al paisatge original", "Desenfocament de la foto: " + (if (prefs.getBoolean("photoBlur", true)) "activat" else "desactivat"))
         if (theme in listOf(LauncherThemes.WINDOWS, LauncherThemes.DESKTOP, LauncherThemes.PIRATE, LauncherThemes.LINUX)) choices += "Recupera el fons d’aquest tema"
         AlertDialog.Builder(this).setTitle("Imatge de fons")
