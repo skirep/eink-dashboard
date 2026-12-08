@@ -1,48 +1,45 @@
-name: Build & Release APK
-
-# Triggered when a version tag (e.g. v0.1, v1.2.3) is pushed.
-# Builds a debug APK (signed with the Android debug key) – no secrets required.
-
+name: Build & Release MagicFold APK
 on:
-  workflow_dispatch: 
+  workflow_dispatch:
   push:
-    tags:
-      - 'v*'
-
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: magicfold-release-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build-and-release:
-    name: Build APK and create GitHub Release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
           cache: gradle
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build debug APK
-        run: ./gradlew assembleEinkDebug
-
-      - name: Rename APK with version tag
-        run: |
-          VERSION=${GITHUB_REF_NAME}
-          mv app/build/outputs/apk/eink/debug/app-eink-debug.apk \
-             app/build/outputs/apk/eink/debug/eink-dashboard-${VERSION}.apk
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: android-actions/setup-android@v3
         with:
-          name: "eink-dashboard ${{ github.ref_name }}"
-          tag_name: ${{ github.ref_name }}
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
+      - run: chmod +x gradlew
+      - run: ./gradlew testFoldableCompatibleUnitTest assembleFoldableCompatible assembleFoldableDebug
+      - name: Prepare signed APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/foldable/compatible/app-foldable-compatible.apk dist/MagicFold-compatible.apk
+          cp app/build/outputs/apk/foldable/debug/app-foldable-debug.apk dist/MagicFold-full.apk
+          for apk in dist/*.apk; do
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          done
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          VERSION=$(sed -n 's/.*versionName "\(.*magic-v2\)".*/\1/p' app/build.gradle)
+          echo "RELEASE_TAG=v$VERSION" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: MagicFold ${{ env.RELEASE_TAG }}
+          prerelease: true
           generate_release_notes: true
-          files: app/build/outputs/apk/eink/debug/eink-dashboard-${{ github.ref_name }}.apk
+          files: dist/*
