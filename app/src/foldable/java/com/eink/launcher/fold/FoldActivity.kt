@@ -225,7 +225,7 @@ class FoldActivity : AppCompatActivity() {
         syncPerspective()
     }
     private fun syncPerspective() {
-        perspective.enable(resumed && hasWindowFocus() && !foldTransition.running && !appDrawer && effectsAllowed() && prefs.getBoolean("perspective", true))
+        perspective.enable(resumed && hasWindowFocus() && !foldTransition.running && !appDrawer && effectsAllowed() && performanceMode() == "ultra" && prefs.getBoolean("perspective", true))
     }
     private fun renderData() {
         // Weather, mail, thumbnails and app scans often finish together. Coalesce
@@ -289,7 +289,9 @@ class FoldActivity : AppCompatActivity() {
     }
     private fun tile(start: Int, end: Int, padding: Int = 16) = MetroTile(this, start, end).apply { motionEnabled = effectsAllowed(); setPadding(dp(padding), dp(padding), dp(padding), dp(padding)) }
     private fun block(parent: LinearLayout, child: View, bottom: Int = 12) { parent.addView(child, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }) }
+    private fun performanceMode() = prefs.getString("performanceMode", "balanced") ?: "balanced"
     private fun effectsAllowed(): Boolean {
+        if (performanceMode() == "eco") return false
         if (!prefs.getBoolean("effects", true)) return false
         if ((getSystemService(POWER_SERVICE) as PowerManager).isPowerSaveMode) return false
         return Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
@@ -352,11 +354,16 @@ class FoldActivity : AppCompatActivity() {
         val ownBackdrop = (MetroStyle.windows || MetroStyle.desktop || MetroStyle.pirate || MetroStyle.linux) && !prefs.getBoolean("themePhoto_$theme", false)
         val surface: FrameLayout = if (MetroStyle.terminal) TerminalScene(this)
         else if (MetroStyle.linux && (ownBackdrop || wallpaper == null)) LinuxScene(this)
-        else if (MetroStyle.desktop && (ownBackdrop || wallpaper == null)) DesktopScene(this, sky?.optInt("weather_code", -1) ?: -1, sky?.optInt("is_day", 1) == 0, effectsAllowed() && !appDrawer)
+        else if (MetroStyle.desktop && (ownBackdrop || wallpaper == null)) DesktopScene(this, sky?.optInt("weather_code", -1) ?: -1, sky?.optInt("is_day", 1) == 0, effectsAllowed(), performanceMode() == "ultra")
         else WeatherScene(this, sky?.optInt("weather_code", -1) ?: -1,
-            sky?.optInt("is_day", 1) == 0, effectsAllowed() && !appDrawer && !(MetroStyle.windows && ownBackdrop), animate,
+            sky?.optInt("is_day", 1) == 0, effectsAllowed() && !(MetroStyle.windows && ownBackdrop), animate,
             if (MetroStyle.pirate && (ownBackdrop || wallpaper == null)) PirateBackdrop.image(this) else if (prefs.getBoolean("photoBlur", true)) softenedWallpaper ?: wallpaper else wallpaper, prefs.getBoolean("photoWeather", true),
-            nightArtwork = MetroStyle.pirate && (ownBackdrop || wallpaper == null))
+            nightArtwork = MetroStyle.pirate && (ownBackdrop || wallpaper == null), ultra = performanceMode() == "ultra")
+        fun syncBackdrop() {
+            (surface as? WeatherScene)?.setPageActive(!appDrawer)
+            (surface as? DesktopScene)?.setPageActive(!appDrawer)
+        }
+        syncBackdrop()
         if (MetroStyle.cyberpunk) surface.addView(CyberpunkOverlay(this), FrameLayout.LayoutParams(-1, -1))
         if (MetroStyle.windows) surface.addView(View(this).apply { setBackgroundColor(if (ownBackdrop || wallpaper == null) Color.BLACK else 0x99000000.toInt()) }, FrameLayout.LayoutParams(-1, -1))
         val root = column().apply { setPadding(dp(if (wide) 24 else 12), dp(12), dp(if (wide) 24 else 12), dp(8)); fitsSystemWindows = true }
@@ -499,6 +506,7 @@ class FoldActivity : AppCompatActivity() {
         pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageSelected(position: Int) {
                 appDrawer = position == 1
+                syncBackdrop()
                 syncPerspective()
                 updateNavigation(position)
                 if (!appDrawer) (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -805,7 +813,7 @@ class FoldActivity : AppCompatActivity() {
 
     private fun settings() {
         val effects = if (prefs.getBoolean("effects", true)) "activats" else "desactivats"
-        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada")) { _, item ->
+        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada", "Rendiment: " + performanceMode())) { _, item ->
             when (item) {
                 0 -> cityDialog(); 1 -> calendarPicker()
                 2 -> { prefs.edit().putBoolean("effects", !prefs.getBoolean("effects", true)).apply(); entrancePending = true; render() }
@@ -817,8 +825,18 @@ class FoldActivity : AppCompatActivity() {
                 10 -> themeSettings()
                 11 -> setFullscreen(!prefs.getBoolean("fullscreen", false))
                 12 -> { prefs.edit().putBoolean("foldTransition", !prefs.getBoolean("foldTransition", true)).apply(); foldTransition.finish() }
+                13 -> performanceSettings()
             }
         }.show()
+    }
+    private fun performanceSettings() {
+        val modes = arrayOf("eco", "balanced", "ultra")
+        val labels = arrayOf("Eco · sense animacions", "Equilibrat · efectes lleugers", "Ultra · perspectiva 3D i moviment fluid")
+        AlertDialog.Builder(this).setTitle("Rendiment adaptatiu")
+            .setSingleChoiceItems(labels, modes.indexOf(performanceMode())) { dialog, index ->
+                prefs.edit().putString("performanceMode", modes[index]).apply()
+                dialog.dismiss(); entrancePending = true; render()
+            }.setNegativeButton("Tanca", null).show()
     }
     internal fun themeSettings() {
         val current = LauncherThemes.id(prefs.getString("theme", LauncherThemes.METRO))
