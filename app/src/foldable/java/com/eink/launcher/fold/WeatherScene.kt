@@ -19,7 +19,8 @@ internal class WeatherScene(
     private val unfold: Boolean = false,
     val wallpaper: Bitmap? = null,
     private val weatherOverlay: Boolean = true,
-    private val nightArtwork: Boolean = false
+    private val nightArtwork: Boolean = false,
+    private val ultra: Boolean = false
 ) : FrameLayout(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -72,6 +73,9 @@ internal class WeatherScene(
     private var driftX = 0f
     private var driftY = 0f
     private var running = false
+    private var pageActive = true
+    private var lastTouch = born
+    fun setPageActive(active: Boolean) { pageActive = active; syncMotion() }
     private val frame = object : Runnable {
         override fun run() {
             if (!running) return
@@ -79,11 +83,12 @@ internal class WeatherScene(
             driftX += (touchX - driftX) * .065f
             driftY += (touchY - driftY) * .065f
             invalidate()
-            postDelayed(this, if (wet || snow) 50L else 100L)
+            val interacting = SystemClock.uptimeMillis() - lastTouch < 1400L
+            postDelayed(this, if (ultra && interacting) 16L else if (interacting || wet || snow) 50L else 200L)
         }
     }
     init { setWillNotDraw(false); setBackgroundColor(MetroStyle.background) }
-    private fun canMove() = motion && !(context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode &&
+    private fun canMove() = pageActive && motion && !(context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode &&
         (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     private fun syncMotion() {
         removeCallbacks(frame)
@@ -96,6 +101,7 @@ internal class WeatherScene(
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); syncMotion() }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (canMove()) {
+            lastTouch = SystemClock.uptimeMillis()
             touchX = if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) 0f else event.x / width.coerceAtLeast(1) - .5f
             touchY = if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) 0f else event.y / height.coerceAtLeast(1) - .5f
         }
