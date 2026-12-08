@@ -28,7 +28,7 @@ internal class FoldTransition(private val completed: () -> Unit) {
     private var surface: FrameLayout? = null
     private var pending: ViewTreeObserver.OnPreDrawListener? = null
 
-    fun start(surface: FrameLayout, content: View, previous: Bitmap?, expanded: Boolean) {
+    fun start(surface: FrameLayout, content: View, previous: Bitmap?, expanded: Boolean, cinematic: Boolean = false) {
         finish(false)
         this.surface = surface; this.content = content
         running = true; lastExpanded = expanded; starts++
@@ -47,11 +47,11 @@ internal class FoldTransition(private val completed: () -> Unit) {
                 if (!running) return true
                 content.pivotX = content.width / 2f; content.pivotY = content.height / 2f
                 overlay?.apply { pivotX = width / 2f; pivotY = height / 2f }
-                frame(0f, expanded)
+                frame(0f, expanded, cinematic)
                 val animation = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 560L
+                    duration = if (cinematic) 520L else 280L
                     interpolator = DecelerateInterpolator(1.5f)
-                    addUpdateListener { frame(it.animatedValue as Float, expanded) }
+                    addUpdateListener { frame(it.animatedValue as Float, expanded, cinematic) }
                     addListener(object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: Animator) { finish() }
                     })
@@ -66,18 +66,19 @@ internal class FoldTransition(private val completed: () -> Unit) {
         surface.invalidate()
     }
 
-    private fun frame(progress: Float, expanded: Boolean) {
+    private fun frame(progress: Float, expanded: Boolean, cinematic: Boolean) {
         val root = content ?: return
         this.progress = progress
         val scale = if (expanded) .96f + .04f * progress else 1.04f - .04f * progress
         root.scaleX = scale; root.scaleY = scale
         root.alpha = .25f + .75f * progress
-        blur(root, (1f - progress) * 18f)
+        root.translationX = if (cinematic) (1f - progress) * root.width * (if (expanded) .035f else -.035f) else 0f
+        if (cinematic) blur(root, (1f - progress) * 12f)
         overlay?.apply {
             alpha = (1f - progress * 1.6f).coerceAtLeast(0f)
             scaleX = if (expanded) 1f + .06f * progress else 1f - .06f * progress
             scaleY = scaleX
-            blur(this, progress * 24f)
+            if (cinematic) blur(this, progress * 12f)
         }
     }
 
@@ -94,7 +95,7 @@ internal class FoldTransition(private val completed: () -> Unit) {
         animator = null
         pending?.let { if (surface?.viewTreeObserver?.isAlive == true) surface?.viewTreeObserver?.removeOnPreDrawListener(it) }
         pending = null
-        content?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; blur(this, 0f) }
+        content?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; translationX = 0f; blur(this, 0f) }
         overlay?.let { image ->
             blur(image, 0f); surface?.removeView(image); image.setImageDrawable(null)
         }
