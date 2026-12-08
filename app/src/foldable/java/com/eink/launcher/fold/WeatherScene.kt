@@ -24,6 +24,7 @@ internal class WeatherScene(
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val imageBounds = RectF()
+    private val sourceBounds = Rect()
     private val wet = code in 51..67 || code in 80..82 || code >= 95
     private val snow = code in 71..77 || code in 85..86
     private val cloudy = code >= 2
@@ -78,7 +79,7 @@ internal class WeatherScene(
             driftX += (touchX - driftX) * .065f
             driftY += (touchY - driftY) * .065f
             invalidate()
-            postDelayed(this, 33L)
+            postDelayed(this, if (wet || snow) 50L else 100L)
         }
     }
     init { setWillNotDraw(false); setBackgroundColor(MetroStyle.background) }
@@ -117,7 +118,14 @@ internal class WeatherScene(
         c.translate(driftX * w * .025f, driftY * h * .015f)
         c.scale(1.04f + reveal * .14f, 1.04f + reveal * .14f, w * .58f, h * .42f)
         backdrop?.let { image ->
-            val source = if (wallpaper == null) WeatherBackdrop.source(image, WeatherBackdrop.quadrant(code, night)) else Rect(0, 0, image.width, image.height)
+            val source = sourceBounds.apply {
+                if (wallpaper == null) {
+                    val index = WeatherBackdrop.quadrant(code, night)
+                    val hw = image.width / 2; val hh = image.height / 2
+                    val x = index % 2 * hw; val y = index / 2 * hh
+                    set(x + 2, y + 2, x + hw - 2, y + hh - 2)
+                } else set(0, 0, image.width, image.height)
+            }
             val scale = max(w / source.width(), h / source.height())
             val iw = source.width() * scale; val ih = source.height() * scale
             imageBounds.set((w - iw) / 2f, (h - ih) / 2f, (w + iw) / 2f, (h + ih) / 2f)
