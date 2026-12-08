@@ -22,8 +22,8 @@ android {
         foldable {
             dimension "display"
             applicationIdSuffix ".foldable"
-            versionCode 18
-            versionName "0.18-magic-v2"
+            versionCode 19
+            versionName "0.19-magic-v2"
         }
     }
 
