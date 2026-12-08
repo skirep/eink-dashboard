@@ -55,12 +55,21 @@ internal object PirateBackdrop {
 internal class DesktopScene(context: Context, private val code: Int, private val night: Boolean, private val motion: Boolean) : FrameLayout(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
+    private var backgroundGradient: Shader? = null
+    private val ribbons = arrayOfNulls<Shader>(5)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+        backgroundGradient = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(if (night) 0xff101d4c.toInt() else 0xff315a98.toInt(), if (code >= 51) 0xff485b85.toInt() else 0xffa5579f.toInt(), 0xff101b4a.toInt()), null, Shader.TileMode.CLAMP)
+        val colors = intArrayOf(0xaa79c8f6.toInt(),0xcc4a77d3.toInt(),0xcc8c72dd.toInt(),0xd0de7fbe.toInt(),0xff1c3876.toInt())
+        for (i in colors.indices) ribbons[i] = LinearGradient(0f, h * .2f, w.toFloat(), h.toFloat(), intArrayOf(colors[i], 0x80302367.toInt()), null, Shader.TileMode.CLAMP)
+    }
     private var running = false
     private val frame = object : Runnable {
         override fun run() {
             if (!running) return
             if (!allowed()) { running = false; invalidate(); return }
-            invalidate(); postDelayed(this, 33)
+            invalidate(); postDelayed(this, 100)
         }
     }
     init { setWillNotDraw(false); setBackgroundColor(0xff172344.toInt()) }
@@ -78,17 +87,14 @@ internal class DesktopScene(context: Context, private val code: Int, private val
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); if (w == 0f || h == 0f) return
         val t = if (running) (SystemClock.uptimeMillis() % 180000L) / 180000f * 6.28f else 0f
-        val wet = code >= 51
-        p.shader = LinearGradient(0f, 0f, w, h,
-            intArrayOf(if (night) 0xff101d4c.toInt() else 0xff315a98.toInt(), if (wet) 0xff485b85.toInt() else 0xffa5579f.toInt(), 0xff101b4a.toInt()), null, Shader.TileMode.CLAMP)
+        p.shader = backgroundGradient
         c.drawRect(0f, 0f, w, h, p)
         for (i in 0..4) {
             val sway = sin(t + i) * w * .025f
             path.reset(); path.moveTo(-w * .4f, h * (.15f + i * .14f))
             path.cubicTo(w * (.4f + i * .07f) + sway, -h * .1f, w * .15f, h * 1.2f, w * 1.4f, h * (.4f + i * .1f))
             path.lineTo(w * 1.4f, h * 1.4f); path.lineTo(-w * .4f, h * 1.4f); path.close()
-            p.shader = LinearGradient(0f, h * .2f, w, h,
-                intArrayOf(intArrayOf(0xaa79c8f6.toInt(),0xcc4a77d3.toInt(),0xcc8c72dd.toInt(),0xd0de7fbe.toInt(),0xff1c3876.toInt())[i], 0x80302367.toInt()), null, Shader.TileMode.CLAMP)
+            p.shader = ribbons[i]
             c.drawPath(path, p)
         }
         p.shader = null
