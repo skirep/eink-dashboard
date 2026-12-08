@@ -13,13 +13,14 @@ import android.widget.LinearLayout
 import kotlin.math.*
 
 internal object MetroStyle {
+    var amoled = false
     var terminal = false
     var cyberpunk = false
     var windows = false
     var desktop = false
     var pirate = false
     var linux = false
-    val background get() = when { linux -> 0xff080f17; terminal -> 0xff030905; cyberpunk -> 0xff090616; windows -> 0xff000000; desktop -> 0xffe9eef8; pirate -> 0xff100e23; else -> 0xff080b14 }.toInt()
+    val background get() = when { amoled -> 0xff000000; linux -> 0xff080f17; terminal -> 0xff030905; cyberpunk -> 0xff090616; windows -> 0xff000000; desktop -> 0xffe9eef8; pirate -> 0xff100e23; else -> 0xff080b14 }.toInt()
     val text get() = when { linux -> 0xffdcece6; terminal -> 0xffb7ffc4; desktop -> 0xff202b3e; pirate -> 0xffffecc0; else -> 0xfff5f7ff }.toInt()
     val muted get() = when { linux -> 0xff91a9ac; terminal -> 0xff80b88c; cyberpunk -> 0xffb8b2d6; desktop -> 0xff4c5c73; pirate -> 0xffd7bc85; else -> 0xffa9b6d0 }.toInt()
     val mint get() = when { linux -> 0xff85f2b0; terminal -> 0xff75f59b; cyberpunk -> 0xff65f7ff; windows -> 0xff52c4ff; desktop -> 0xff005ac1; pirate -> 0xffffd16e; else -> 0xff8af5dc }.toInt()
@@ -28,7 +29,8 @@ internal object MetroStyle {
     val font get() = when { terminal || cyberpunk || linux -> Typeface.MONOSPACE; pirate -> Typeface.create("serif", Typeface.NORMAL); windows -> Typeface.create("sans-serif-light", Typeface.NORMAL); else -> Typeface.create("sans-serif", Typeface.NORMAL) }
     fun surface(start: Int, end: Int, radius: Float = 0f) = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        if (linux && start != -1) intArrayOf(0xf515232b.toInt(), 0xfa101a23.toInt())
+        if (amoled && start != -1) intArrayOf(0xff080808.toInt(), 0xff080808.toInt())
+        else if (linux && start != -1) intArrayOf(0xf515232b.toInt(), 0xfa101a23.toInt())
         else if (terminal && start != -1) intArrayOf(0xf20a170e.toInt(), 0xf2050e09.toInt())
         else if (cyberpunk && start != -1) intArrayOf(0xf227143f.toInt(), 0xf00b1830.toInt())
         else if (desktop && start != -1) intArrayOf(0xfaf9fbff.toInt(), 0xf5e9eef8.toInt())
@@ -43,7 +45,7 @@ internal object MetroStyle {
 }
 
 internal class MetroTile(context: Context, start: Int, end: Int) : LinearLayout(context) {
-    var motionEnabled = context.getSharedPreferences("fold-metro", Context.MODE_PRIVATE).getBoolean("effects", true)
+    var motionEnabled = context.getSharedPreferences("fold-metro", Context.MODE_PRIVATE).getBoolean("effects", true) && !MetroStyle.amoled && context.getSharedPreferences("fold-metro", Context.MODE_PRIVATE).getString("performanceMode", "balanced") != "eco"
     private val lightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lightMatrix = Matrix()
     private var light: RadialGradient? = null
@@ -102,11 +104,11 @@ internal class MetroTile(context: Context, start: Int, end: Int) : LinearLayout(
             MetroStyle.pirate -> 0xffbd8d47.toInt()
             else -> 0x3cdbedff
         }) }
-        if (MetroStyle.windows) background = android.graphics.drawable.ColorDrawable(start or 0xff000000.toInt())
-        if (MetroStyle.pirate) background = PirateFrame()
+        if (MetroStyle.windows && !MetroStyle.amoled) background = android.graphics.drawable.ColorDrawable(start or 0xff000000.toInt())
+        if (MetroStyle.pirate && !MetroStyle.amoled) background = PirateFrame()
         foreground = RippleDrawable(ColorStateList.valueOf(0x22ffffff), null,
             MetroStyle.surface(-1, -1, density * MetroStyle.radius))
-        elevation = (if (MetroStyle.windows) 0 else if (MetroStyle.desktop) 14 else 10) * density
+        elevation = (if (MetroStyle.amoled || MetroStyle.windows) 0 else if (MetroStyle.desktop) 14 else 10) * density
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, density * MetroStyle.radius)
