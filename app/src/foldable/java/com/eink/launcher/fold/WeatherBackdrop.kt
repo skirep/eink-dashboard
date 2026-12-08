@@ -22,6 +22,7 @@ internal object WeatherBackdrop {
     fun soften(image: Bitmap): Bitmap {
         val height = (image.height.toFloat() / image.width * 64).toInt().coerceAtLeast(1)
         val small = Bitmap.createScaledBitmap(image, 64, height, true)
-        return Bitmap.createScaledBitmap(small, image.width, image.height, true).also { if (small !== image && small !== it) small.recycle() }
+        // Canvas already scales this soft image to the viewport; avoid a second full-size allocation.
+        return small
     }
 }
