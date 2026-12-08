@@ -55,7 +55,7 @@ internal class PanelPerspective(private val context: Context) : SensorEventListe
                 }
             }
             advance()
-            handler.postDelayed(this, 33)
+            handler.postDelayed(this, 66)
         }
     }
     fun bind(root: View) {
@@ -74,7 +74,7 @@ internal class PanelPerspective(private val context: Context) : SensorEventListe
         if (touching) return
         filter.step(pitch, roll)
         // Avoid invalidating the whole home for subpixel sensor noise at rest.
-        if (kotlin.math.abs(filter.x - lastX) < .015f && kotlin.math.abs(filter.y - lastY) < .015f) return
+        if (kotlin.math.abs(filter.x - lastX) < .04f && kotlin.math.abs(filter.y - lastY) < .04f) return
         lastX = filter.x; lastY = filter.y
         tiles.forEach { if (it.isShown) apply(it, filter.x, filter.y) }
     }
@@ -87,7 +87,7 @@ internal class PanelPerspective(private val context: Context) : SensorEventListe
         val wanted = enabled && available
         if (wanted == active) return
         active = false; manager.unregisterListener(this); handler.removeCallbacks(frame); recalibrate()
-        if (wanted && manager.registerListener(this, sensor, 33333)) { active = true; handler.post(frame) }
+        if (wanted && manager.registerListener(this, sensor, 66667)) { active = true; handler.post(frame) }
     }
     override fun onSensorChanged(event: SensorEvent) {
         if (!active || touching) return
