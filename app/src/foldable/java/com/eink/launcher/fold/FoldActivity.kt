@@ -143,7 +143,8 @@ class FoldActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             headerClock?.text = clockText(); headerDate?.text = dateText()
-            refreshAgenda(); refreshWeather(); panels.refresh(); handler.postDelayed(this, 60000)
+            if (resumed && hasWindowFocus()) { refreshAgenda(); refreshWeather(); panels.refresh() }
+            handler.postDelayed(this, 60000L - System.currentTimeMillis() % 60000L)
         }
     }
 
@@ -184,10 +185,11 @@ class FoldActivity : AppCompatActivity() {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package")
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         refreshApps()
-        handler.post(tick)
     }
     override fun onResume() {
-        super.onResume(); resumed = true; refreshAgenda(); syncPerspective()
+        super.onResume(); resumed = true; refreshAgenda(); refreshWeather(); panels.refresh(); syncPerspective()
+        handler.removeCallbacks(tick); handler.post(tick)
+        if (dataRenderPending) renderData()
         homePrompt?.visibility = if (isDefaultHome()) View.GONE else View.VISIBLE
         resumeFoldReveal()
     }
@@ -212,7 +214,7 @@ class FoldActivity : AppCompatActivity() {
         prefs.edit().putBoolean("fullscreen", enabled).apply()
         applyFullscreen()
     }
-    override fun onPause() { if (foldTransition.running) pendingFoldReveal = true; foldTransition.finish(false); resumed = false; perspective.touch(false); perspective.enable(false); super.onPause() }
+    override fun onPause() { if (foldTransition.running) pendingFoldReveal = true; foldTransition.finish(false); resumed = false; handler.removeCallbacks(tick); handler.removeCallbacks(dataFrame); perspective.touch(false); perspective.enable(false); super.onPause() }
     private fun resumeFoldReveal() {
         if (!pendingFoldReveal || !resumed || !hasWindowFocus()) return
         pendingFoldReveal = false
@@ -296,11 +298,11 @@ class FoldActivity : AppCompatActivity() {
         if (!active || !effectsAllowed()) return
         if (prefs.getBoolean("perspective", true)) {
             view.alpha = .2f
-            view.animate().alpha(1f).setDuration(520).setStartDelay((index * 45).toLong()).start()
+            view.animate().alpha(1f).setDuration(280).setStartDelay((index.coerceAtMost(6) * 25).toLong()).start()
             return
         }
         view.alpha = .2f; view.translationY = dp(22).toFloat(); view.rotationX = 4f
-        view.animate().alpha(1f).translationY(0f).rotationX(0f).setDuration(520).setStartDelay((index * 45).toLong()).setInterpolator(DecelerateInterpolator()).start()
+        view.animate().alpha(1f).translationY(0f).rotationX(0f).setDuration(280).setStartDelay((index.coerceAtMost(6) * 25).toLong()).setInterpolator(DecelerateInterpolator()).start()
     }
     private fun saveScroll() { homeScroll?.let { homeY = it.scrollY }; rightScroll?.let { rightY = it.scrollY }; drawerScroll?.let { list ->
         val layout = list.layoutManager as? LinearLayoutManager
@@ -350,14 +352,14 @@ class FoldActivity : AppCompatActivity() {
         val ownBackdrop = (MetroStyle.windows || MetroStyle.desktop || MetroStyle.pirate || MetroStyle.linux) && !prefs.getBoolean("themePhoto_$theme", false)
         val surface: FrameLayout = if (MetroStyle.terminal) TerminalScene(this)
         else if (MetroStyle.linux && (ownBackdrop || wallpaper == null)) LinuxScene(this)
-        else if (MetroStyle.desktop && (ownBackdrop || wallpaper == null)) DesktopScene(this, sky?.optInt("weather_code", -1) ?: -1, sky?.optInt("is_day", 1) == 0, prefs.getBoolean("effects", true))
+        else if (MetroStyle.desktop && (ownBackdrop || wallpaper == null)) DesktopScene(this, sky?.optInt("weather_code", -1) ?: -1, sky?.optInt("is_day", 1) == 0, effectsAllowed() && !appDrawer)
         else WeatherScene(this, sky?.optInt("weather_code", -1) ?: -1,
-            sky?.optInt("is_day", 1) == 0, prefs.getBoolean("effects", true) && !(MetroStyle.windows && ownBackdrop), animate,
+            sky?.optInt("is_day", 1) == 0, effectsAllowed() && !appDrawer && !(MetroStyle.windows && ownBackdrop), animate,
             if (MetroStyle.pirate && (ownBackdrop || wallpaper == null)) PirateBackdrop.image(this) else if (prefs.getBoolean("photoBlur", true)) softenedWallpaper ?: wallpaper else wallpaper, prefs.getBoolean("photoWeather", true),
             nightArtwork = MetroStyle.pirate && (ownBackdrop || wallpaper == null))
         if (MetroStyle.cyberpunk) surface.addView(CyberpunkOverlay(this), FrameLayout.LayoutParams(-1, -1))
         if (MetroStyle.windows) surface.addView(View(this).apply { setBackgroundColor(if (ownBackdrop || wallpaper == null) Color.BLACK else 0x99000000.toInt()) }, FrameLayout.LayoutParams(-1, -1))
-        val root = column().apply { setPadding(dp(20), dp(12), dp(20), dp(8)); fitsSystemWindows = true }
+        val root = column().apply { setPadding(dp(if (wide) 24 else 12), dp(12), dp(if (wide) 24 else 12), dp(8)); fitsSystemWindows = true }
         surface.addView(root, FrameLayout.LayoutParams(-1, -1))
         val heading = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
