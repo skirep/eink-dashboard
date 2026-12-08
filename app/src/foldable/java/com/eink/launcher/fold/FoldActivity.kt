@@ -813,7 +813,7 @@ class FoldActivity : AppCompatActivity() {
 
     private fun settings() {
         val effects = if (prefs.getBoolean("effects", true)) "activats" else "desactivats"
-        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada", "Rendiment: " + performanceMode())) { _, item ->
+        AlertDialog.Builder(this).setTitle("MagicFold / Magic V2").setItems(arrayOf("Segona ciutat", "Calendaris Google i Outlook", "Efectes visuals: $effects", "Actualitza temps i agenda", "Launcher per defecte", "Configuració d’Android", "Prova els paisatges vius", "Imatge de fons", "Avisos de Gmail i Outlook", "Fonts de notícies", "Temes i perspectiva", "Pantalla completa: " + if (prefs.getBoolean("fullscreen", false)) "activada" else "desactivada", "Transició en plegar: " + if (prefs.getBoolean("foldTransition", true)) "activada" else "desactivada", "Rendiment: " + when (performanceMode()) { "eco" -> "Eco"; "ultra" -> "Ultra"; else -> "Equilibrat" })) { _, item ->
             when (item) {
                 0 -> cityDialog(); 1 -> calendarPicker()
                 2 -> { prefs.edit().putBoolean("effects", !prefs.getBoolean("effects", true)).apply(); entrancePending = true; render() }
@@ -913,7 +913,7 @@ class FoldActivity : AppCompatActivity() {
         fun show(index: Int) {
             stage.removeAllViews()
             stage.addView(WeatherScene(this, intArrayOf(0, 3, 61, 73, 0)[index], index == 4,
-                prefs.getBoolean("effects", true), true, if (prefs.getBoolean("photoBlur", true)) softenedWallpaper ?: wallpaper else wallpaper, true), FrameLayout.LayoutParams(-1, -1))
+                effectsAllowed(), true, if (prefs.getBoolean("photoBlur", true)) softenedWallpaper ?: wallpaper else wallpaper, true), FrameLayout.LayoutParams(-1, -1))
             stage.addView(text("SIMULACIÓ · ${scenes[index].uppercase(Locale("ca"))}", 12f).apply {
                 setPadding(dp(16), dp(16), dp(16), 0)
             })
